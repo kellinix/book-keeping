@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "../../../components/Toast";
+import LedgerReview from "../../../components/LedgerReview";
 import ReceiptUploader from "../../../components/ReceiptUploader";
 import ReceiptScanner, { ReceiptDraft } from "../../../components/ReceiptScanner";
 import TransactionForm from "../../../components/TransactionForm";
@@ -60,6 +61,7 @@ export default function TransactionsPage() {
   const [reimbursementForm, setReimbursementForm] = useState<ReimbursementFormState | null>(null);
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [addTab, setAddTab] = useState<AddTab>("manual");
   const [receiptOpenId, setReceiptOpenId] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export default function TransactionsPage() {
     const user = (await supabase.auth.getUser()).data.user;
     if (!user) { setTransactions([]); setLoading(false); return; }
     try {
-      const data = await fetchAllTransactions(user.id);
+      const data = await fetchAllTransactions(user.id, {includeExcluded:true});
       setTransactions(data);
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -84,6 +86,7 @@ export default function TransactionsPage() {
   const filtered = useMemo(() => {
     const query = filters.query.trim().toLowerCase();
     return transactions.filter((tx) => {
+      if (filters.status === "archived" ? !tx.excluded_from_reports : tx.excluded_from_reports) return false;
       if (filters.type && tx.type !== filters.type) return false;
       if (filters.source && tx.source !== filters.source) return false;
       if (filters.status === "business" && tx.is_business === false) return false;
@@ -125,7 +128,7 @@ export default function TransactionsPage() {
       await callTransactionApi(id, "DELETE");
       setSelected((c) => { const n = new Set(c); n.delete(id); return n; });
       setDeleteConfirmId(null);
-      toast("Transaction deleted", "success");
+      toast("Transaction removed from reports; history retained", "success");
       await load();
     } catch (error) {
       toast(error instanceof Error ? error.message : "Delete failed", "error");
@@ -136,6 +139,18 @@ export default function TransactionsPage() {
     if (!selectedRows.length) return;
     await Promise.all(selectedRows.map((tx) => callTransactionApi(tx.id, "PATCH", body)));
     setSelected(new Set());
+    await load();
+  };
+
+  const bulkDelete = async () => {
+    if (!selectedRows.length) return;
+    const results = await Promise.allSettled(selectedRows.map((tx) => callTransactionApi(tx.id, "DELETE")));
+    const failed = results.filter((r) => r.status === "rejected").length;
+    const succeeded = results.length - failed;
+    setBulkDeleteConfirm(false);
+    setSelected(new Set());
+    if (succeeded) toast(`${succeeded} transaction${succeeded === 1 ? "" : "s"} removed from reports`, "success");
+    if (failed) toast(`${failed} transaction${failed === 1 ? "" : "s"} failed to delete`, "error");
     await load();
   };
 
@@ -172,12 +187,12 @@ export default function TransactionsPage() {
   const TAB_LABELS: Record<AddTab, string> = { manual: "Manual", receipt: "Receipt", voice: "Voice note", import: "Bank import" };
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 space-y-5">
 
       {/* Page header */}
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-4xl font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Transactions</h1>
+          <h1 className="text-2xl font-semibold text-slate-800">Transactions</h1>
           <p className="mt-1 text-sm muted">Review and categorise records before they flow into reports.</p>
         </div>
         <button onClick={() => setAddOpen(true)} className="btn btn-accent gap-2 px-5 py-2.5 text-sm font-semibold shadow-sm">
@@ -189,7 +204,7 @@ export default function TransactionsPage() {
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 py-10 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border bg-white shadow-2xl" style={{ borderColor: "var(--border)" }}>
-            <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--border)" }}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--border)" }}>
               <div className="flex gap-1">
                 {(["manual", "receipt", "voice", "import"] as AddTab[]).map((tab) => (
                   <button key={tab} onClick={() => setAddTab(tab)}
@@ -233,7 +248,7 @@ export default function TransactionsPage() {
               Notes (optional)
               <input value={reimbursementForm.notes} onChange={(e) => setReimbursementForm((f) => f ? { ...f, notes: e.target.value } : f)} placeholder="e.g. Bank transfer ref 12345" className={`${INPUT} mt-1`} />
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button onClick={submitReimbursement} className="btn btn-accent">Save reimbursement</button>
               <button onClick={() => setReimbursementForm(null)} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50">Cancel</button>
             </div>
@@ -250,7 +265,7 @@ export default function TransactionsPage() {
               onChange={(e) => setEditForm((f) => f ? { ...f, description: e.target.value } : f)}
               onKeyDown={(e) => { if (e.key === "Enter") { updateTransaction(editForm.txId, { description: editForm.description }); setEditForm(null); } if (e.key === "Escape") setEditForm(null); }}
               className={`${INPUT} mb-5`} />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button onClick={() => { updateTransaction(editForm.txId, { description: editForm.description }); setEditForm(null); }} className="btn btn-accent">Save</button>
               <button onClick={() => setEditForm(null)} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50">Cancel</button>
             </div>
@@ -303,16 +318,17 @@ export default function TransactionsPage() {
             <option value="">Business + personal</option>
             <option value="business">Business only</option>
             <option value="personal">Personal only</option>
-            <option value="review">Needs review</option>
+            <option value="archived">Removed from reports</option>
+              <option value="review">Needs review</option>
           </select>
-          <div className="flex gap-2 lg:col-span-2">
+          <div className="flex min-w-0 flex-wrap gap-2 lg:col-span-2">
             <select value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)} className={`${SELECT} min-w-0 flex-1`}>
               {VOICELEDGER_CATEGORIES.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
             </select>
             <button onClick={() => bulkUpdate({ category: bulkCategory })} disabled={!selectedRows.length} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-40">Bulk categorise</button>
             <button onClick={() => bulkUpdate({ tax_deductible: true, user_confirmed: true })} disabled={!selectedRows.length} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-40">Mark deductible</button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button onClick={() => bulkUpdate({ is_business: true, user_confirmed: true })} disabled={!selectedRows.length} className="btn border border-teal-200 text-teal-700 hover:bg-teal-50 disabled:opacity-40">Mark business</button>
             <button onClick={() => bulkUpdate({ is_business: false, user_confirmed: true })} disabled={!selectedRows.length} className="btn border border-fuchsia-200 text-fuchsia-700 hover:bg-fuchsia-50 disabled:opacity-40">Mark personal</button>
             <button onClick={() => bulkUpdate({ user_confirmed: true })} disabled={!selectedRows.length} className="btn border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-40">Confirm</button>
@@ -322,12 +338,26 @@ export default function TransactionsPage() {
 
       {/* Ledger */}
       <section className="card overflow-hidden p-0">
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--border)" }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--border)" }}>
           <div>
             <h2 className="font-semibold text-stone-900">Ledger</h2>
             <p className="text-sm muted">{filtered.length} visible · {selectedRows.length} selected</p>
           </div>
-          <button onClick={() => setSelected(new Set())} disabled={!selectedRows.length} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-40">Clear selection</button>
+          <div className="flex flex-wrap gap-2">
+            {bulkDeleteConfirm ? (
+              <>
+                <button onClick={bulkDelete} className="btn border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 gap-1.5">
+                  <IconTrash /> Confirm removal {selectedRows.length}
+                </button>
+                <button onClick={() => setBulkDeleteConfirm(false)} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50">Cancel</button>
+              </>
+            ) : (
+              <button onClick={() => setBulkDeleteConfirm(true)} disabled={!selectedRows.length} className="btn border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40 gap-1.5">
+                <IconTrash /> Remove from reports selected
+              </button>
+            )}
+            <button onClick={() => setSelected(new Set())} disabled={!selectedRows.length} className="btn border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-40">Clear selection</button>
+          </div>
         </div>
 
         {loading ? (
@@ -423,6 +453,7 @@ export default function TransactionsPage() {
                       </td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-1.5">
+                          <LedgerReview transaction={tx} onChanged={load} />
                           <button onClick={() => setEditForm({ txId: tx.id, description: tx.description || "" })}
                             className="inline-flex items-center gap-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs text-stone-700 transition-colors hover:bg-stone-50">
                             <IconEdit /> Edit
@@ -442,7 +473,7 @@ export default function TransactionsPage() {
                             </div>
                           ) : (
                             <button onClick={() => setDeleteConfirmId(tx.id)} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs text-rose-600 transition-colors hover:bg-rose-50">
-                              <IconTrash /> Delete
+                              <IconTrash /> Remove from reports
                             </button>
                           )}
                           <button onClick={() => setReceiptOpenId(receiptOpenId === tx.id ? null : tx.id)}

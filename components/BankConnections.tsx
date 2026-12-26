@@ -69,7 +69,7 @@ export default function BankConnections() {
   const classify = async (account: Account, isBusiness: boolean, syncAfterId?: string) => {
     const label = isBusiness ? "Business" : "Personal";
     const prompt = syncAfterId
-      ? `Re-run automatic categorisation for ${account.display_name}? Existing synced rows will be recalculated and safe high-confidence matches will be approved.`
+      ? `Re-run automatic categorisation for ${account.display_name}? Existing synced rows will be recalculated and suggestions will need your review.`
       : `Mark ${account.display_name} as ${label}? Existing synced rows will be reclassified, removed from reports, and returned to the review queue.`;
     if (!window.confirm(prompt)) return;
     setBusy(account.id);

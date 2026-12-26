@@ -55,8 +55,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           confidence_score: categorization.confidence,
           ai_explanation: categorization.explanation,
           merchant: tx.merchant_name || tx.description || null,
-          tax_deductible: categorization.taxDeductible,
-          user_confirmed: categorization.autoApproved
+          tax_deductible: false,
+          user_confirmed: false
         }).eq("user_id", userId).eq("provider_account_ref", accountRef).eq("external_transaction_id", tx.transaction_id).eq("user_confirmed", false);
         if (mappingError) throw mappingError;
         if (categorization.autoApproved) autoCategorized += 1; else needsReview += 1;
@@ -86,9 +86,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           bank_account_id: account.id,
           provider_account_ref: accountRef,
           is_business: isBusinessAccount,
-          tax_deductible: categorization.taxDeductible,
+          tax_deductible: false,
           tags: [],
-          user_confirmed: categorization.autoApproved,
+          user_confirmed: false,
           suggested_by_ai: false
         };
         return { ...row, reconciliation_key: reconciliationKey(row) };

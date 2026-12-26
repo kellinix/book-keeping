@@ -1,3 +1,5 @@
+import {validDate} from "../../../../lib/bookkeeping";
+import { reserveUsage, recordProviderUsage } from "../../../../lib/usage";
 import { NextResponse } from "next/server";
 import { getUserIdFromAuthHeader } from "../../../../lib/auth";
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
@@ -33,9 +35,11 @@ export async function POST(req: Request) {
     if (!SUPPORTED_TYPES.includes(file.type)) return NextResponse.json({ error: "Use a PDF, JPG, PNG, or WebP receipt" }, { status: 400 });
     if (file.size > MAX_BYTES) return NextResponse.json({ error: "Receipt must be 25 MB or smaller" }, { status: 413 });
 
+  const usageError = await reserveUsage(userId, "ocr");
+  if (usageError) return usageError;
     const buffer = Buffer.from(await file.arrayBuffer());
     let upload: { id: string; key: string } | null = null;
-    if (process.env.RETAIN_RECEIPTS === "true") {
+    if (form.get("retain") === "true") {
       const extension = file.name.split(".").pop()?.replace(/[^a-z0-9]/gi, "") || "jpg";
       const key = `receipts/${userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
       const { error: storageError } = await supabaseAdmin.storage.from("uploads").upload(key, buffer, { contentType: file.type, upsert: false });
@@ -62,21 +66,22 @@ export async function POST(req: Request) {
         }
       } } }
     });
+    await recordProviderUsage(userId, "ocr", response.usage);
     const raw = (response.output || []).flatMap((item: any) => item.content || []).find((item: any) => item.type === "output_text")?.text || "{}";
     const parsed = JSON.parse(raw);
     const receipt = {
       merchant: String(parsed.merchant || "").slice(0, 200),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : "",
-      total: Number.isFinite(Number(parsed.total)) ? Number(parsed.total) : null,
+      date: validDate(parsed.date) ? parsed.date : "",
+      total: parsed.total != null && Number.isFinite(Number(parsed.total)) ? Number(parsed.total) : null,
       currency: /^[A-Z]{3}$/.test(String(parsed.currency || "").toUpperCase()) ? String(parsed.currency).toUpperCase() : "GBP",
       description: String(parsed.description || parsed.merchant || "Receipt purchase").slice(0, 500),
       category: normalizeCategory(parsed.category),
-      tax_deductible: Boolean(parsed.tax_deductible),
+      tax_deductible: false,
       confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0)),
       type: parsed.type === "income" ? "income" : "expense",
       is_business: parsed.is_business !== false
     };
-    await supabaseAdmin.from("ai_logs").insert({ user_id: userId, kind: "read_receipt", input: { upload_id: upload?.id ?? null, retained: Boolean(upload) }, output: receipt });
+
     return NextResponse.json({ receipt, upload });
   } catch (error) {
     console.error("Receipt reading error", error);

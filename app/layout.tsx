@@ -3,7 +3,7 @@ import ClientLayout from "../components/ClientLayout";
 
 export const metadata = {
   title: "VoiceLedger",
-  description: "AI-powered bookkeeping for UK small businesses",
+  description: "Voice-first bookkeeping for UK sole traders and freelancers. Speak it. Snap it. Import it.",
   icons: { apple: "/logo.png" },
 };
 

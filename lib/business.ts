@@ -32,7 +32,7 @@ export async function getOrCreateBusiness(userId: string, userEmail?: string | n
 
   const { data: inserted, error: insertError } = await supabase
     .from("businesses")
-    .insert({ owner_id: userId, name: `${userEmail ?? "My"} Business`, base_currency: "GBP", corporation_tax_rate: 25 })
+    .insert({ owner_id: userId, name: "My Business", base_currency: "GBP", business_type: "sole_trader" })
     .select()
     .single();
   if (insertError) throw insertError;

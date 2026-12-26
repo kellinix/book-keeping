@@ -79,10 +79,7 @@ export default function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="max-w-xs text-sm italic" style={{ color: "#6b7280" }}>
-          "Finally, bookkeeping that doesn't feel like punishment."
-          <span className="mt-1 block not-italic" style={{ color: "#4b5563" }}>— UK freelancer, 2026</span>
-        </p>
+        <p className="text-sm text-stone-400">Speak it. Snap it. Import it. Stay ready for HMRC.</p>
       </div>
 
       {/* Right form panel */}

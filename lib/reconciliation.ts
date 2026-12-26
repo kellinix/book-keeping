@@ -1,3 +1,4 @@
+import {moneyPence} from "./bookkeeping";
 export type ReconciliationInput = {
   transaction_date?: string | null;
   amount?: number | string | null;
@@ -25,7 +26,7 @@ export function normalizeMerchant(value: unknown): string {
 
 export function reconciliationKey(tx: ReconciliationInput): string | null {
   const date = String(tx.transaction_date ?? "").slice(0, 10);
-  const amountPence = tx.amount_pence ?? Math.round(Math.abs(Number(tx.amount ?? 0)) * 100);
+  const amountPence = tx.amount_pence ?? Math.abs(moneyPence(tx.amount ?? "0"));
   const merchant = normalizeMerchant(tx.merchant || tx.description);
   // Provider account references remain stable when an OAuth connection is
   // renewed. Internal bank_account UUIDs do not, so they are only a fallback.

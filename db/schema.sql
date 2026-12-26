@@ -529,7 +529,7 @@ set amount_pence = round(amount * 100)::bigint
 where amount_pence is null and amount is not null;
 
 -- 2. All existing transactions were reviewed before user_confirmed existed — mark confirmed
-update transactions set user_confirmed = true where user_confirmed = false;
+-- Removed unsafe recurring approval backfill. Drafts must only be approved by users.
 
 -- 3. Create default self_employment income_source for sole_trader/landlord businesses only.
 --    Limited companies are outside ITSA scope and must NOT receive an income_source.

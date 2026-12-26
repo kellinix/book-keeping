@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { useToast } from "../../../components/Toast";
 import { computeOutstandingAmount, parseMoneyFromRecord, PAYMENT_SOURCE_LABELS, REIMBURSEMENT_STATUS_LABELS, summarizeDirectorExpenses, summarizeTransactions } from "../../../lib/voiceledger";
-import { estimateIncomeTax, IT_BANDS } from "../../../lib/income-tax-bands";
+import { csvCell, ledgerTotals } from "../../../lib/bookkeeping";
 import { fetchAllTransactions } from "../../../lib/transactionQueries";
 import { getOrCreateBusiness } from "../../../lib/business";
 
@@ -76,26 +76,21 @@ export default function ReportsPage() {
         return !isNaN(td.getTime()) && `${td.getFullYear()}-${String(td.getMonth() + 1).padStart(2, "0")}` === key;
       });
       const monthSummary = summarizeTransactions(mTxs);
-      return { key, label, income: monthSummary.totalIncome, expense: monthSummary.deductibleExpenses };
+      return { key, label, income: monthSummary.totalIncome, expense: monthSummary.totalExpenses };
     });
   }, [transactions]);
 
   const topCategories = useMemo(() => {
     const map: Record<string, number> = {};
     for (const t of transactions) {
-      if (t.is_business === false || t.user_confirmed === false || t.type !== "expense" || !t.tax_deductible) continue;
+      if (t.is_business === false || t.user_confirmed === false || t.type !== "expense" || t.currency !== "GBP") continue;
       const cat = t.category || "Uncategorised";
-      map[cat] = (map[cat] || 0) + parseMoneyFromRecord(t);
+      map[cat] = ledgerTotals(transactions.filter(r => r.category === cat)).totalExpenses;
     }
     return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [transactions]);
 
-  const corpRate = Number(business?.corporation_tax_rate ?? 25);
-  const isSoleTrader = business?.business_type === "sole_trader" || business?.business_type === "freelancer";
-  const estimatedTax = isSoleTrader
-    ? estimateIncomeTax(Math.max(0, summary.netAllowablePosition))
-    : Math.max(0, summary.netAllowablePosition) * (corpRate / 100);
-  const baseCurrency = business?.base_currency ?? "GBP";
+  const baseCurrency = "GBP";
 
   // Chart dimensions
   const W = 660, H = 240;
@@ -114,7 +109,6 @@ export default function ReportsPage() {
       .filter((transaction) => transaction.is_business !== false && transaction.user_confirmed !== false)
       .sort((a, b) => (a.transaction_date ?? "").localeCompare(b.transaction_date ?? ""));
     if (!businessTransactions.length) { toast("No business transactions to export", "info"); return; }
-    const escapeCSV = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
     const headers = [
       "Date", "VoiceLedger Reference", "Provider Reference", "Merchant / Payee", "Description", "Type", "Money In", "Money Out",
       "Currency", "Tax Status", "Allowable Expense", "Category", "Account Source", "Ingestion Source",
@@ -141,10 +135,10 @@ export default function ReportsPage() {
         transaction.notes,
         transaction.reimbursement_status,
         transaction.reimbursed_amount
-      ].map(escapeCSV).join(",");
+      ].map(csvCell).join(",");
     });
     const date = new Date().toISOString().slice(0, 10);
-    downloadCSV([headers.map(escapeCSV).join(","), ...rows].join("\r\n"), `voiceledger-tax-export-${date}.csv`);
+    downloadCSV([headers.map(csvCell).join(","), ...rows].join("\r\n"), `voiceledger-records-export-${date}.csv`);
     toast(`Exported ${businessTransactions.length} business transactions`, "success");
   };
 
@@ -165,17 +159,17 @@ export default function ReportsPage() {
   const topCatTotal = topCategories.reduce((s, [, v]) => s + v, 0) || 1;
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
 
       {/* Header */}
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-4xl font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Reports</h1>
-          <p className="muted text-sm">Business-only tax view. Personal transactions are excluded from totals and exports.</p>
+          <h1 className="text-2xl font-semibold text-slate-800">Reports</h1>
+          <p className="muted text-sm">Approved business records in GBP. Other currencies are excluded from GBP totals and need separate review.</p>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button className="flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 shadow-sm hover:bg-stone-50 transition-colors" style={{ borderColor: "var(--border)" }}>
-            This tax year
+            All recorded periods
             <svg className="h-4 w-4 text-stone-400" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
             </svg>
@@ -184,7 +178,7 @@ export default function ReportsPage() {
             <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
             </svg>
-            Export tax CSV
+            Export records CSV
           </button>
         </div>
       </div>
@@ -204,57 +198,22 @@ export default function ReportsPage() {
             </div>
             <div className="card">
               <div className="text-sm muted">Net profit / loss</div>
-              <div className={`mt-2 text-2xl font-bold ${summary.netAllowablePosition >= 0 ? "text-teal-700" : "text-rose-600"}`}>{fmtCurrency(summary.netAllowablePosition, baseCurrency)}</div>
-              <div className="mt-1 text-xs muted">Revenue minus allowable expenses</div>
+              <div className={`mt-2 text-2xl font-bold ${summary.estimatedProfit >= 0 ? "text-teal-700" : "text-rose-600"}`}>{fmtCurrency(summary.estimatedProfit, baseCurrency)}</div>
+              <div className="mt-1 text-xs muted">Recorded income minus recorded expenses</div>
             </div>
             <div className="card">
-              <div className="text-sm muted">Allowable expenses</div>
+              <div className="text-sm muted">Marked potentially allowable</div>
               <div className="mt-2 text-2xl font-bold text-stone-900">{fmtCurrency(summary.deductibleExpenses, baseCurrency)}</div>
             </div>
           </div>
 
-          {/* Tax estimate card — income tax (banded) for sole traders, corp tax for ltd */}
-          <div className="card flex items-start justify-between gap-6">
-            <div>
-              {isSoleTrader ? (
-                <div className="text-sm muted">
-                  Estimated income tax{" "}
-                  <span className="font-semibold">(PA £{IT_BANDS.personalAllowance.toLocaleString()} / 20% / 40% / 45%)</span>
-                </div>
-              ) : (
-                <div className="text-sm muted">
-                  Estimated corporation tax <span className="font-semibold">({corpRate}%)</span>
-                </div>
-              )}
-              <div className="mt-2 text-4xl font-bold text-stone-900">{fmtCurrency(estimatedTax, baseCurrency)}</div>
-            </div>
-            <div className="flex shrink-0 items-start gap-2 text-right">
-              <svg className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-              </svg>
-              <p className="max-w-[240px] text-xs muted leading-relaxed">
-                {isSoleTrader
-                  ? "Planning estimate only. Excludes Class 2/4 National Insurance. Not tax or legal advice. Confirm with a qualified accountant or "
-                  : "Planning estimate only. Not tax or legal advice. Confirm with a qualified accountant or "}
-                <a
-                  href={isSoleTrader
-                    ? "https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax"
-                    : "https://www.gov.uk/corporation-tax"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-teal-700 underline underline-offset-2"
-                >
-                  HMRC guidance
-                </a>.
-              </p>
-            </div>
-          </div>
+          <section className="card"><h2 className="font-semibold">Tax estimates need more information</h2><p className="mt-2 text-sm muted">Bookkeeping profit is not your taxable income. Other income, allowances, residence, National Insurance and accounting adjustments can change your bill. This report does not calculate a final tax liability.</p></section>
 
           {/* Chart + Categories */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="card lg:col-span-2">
               <div className="mb-5">
-              <h2 className="font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Monthly revenue vs allowable expenses</h2>
+              <h2 className="font-bold text-stone-900">Monthly income vs expenses</h2>
                 <p className="text-sm muted">Last 12 months</p>
               </div>
               <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 200 }}>
@@ -286,13 +245,13 @@ export default function ReportsPage() {
               </svg>
               <div className="mt-3 flex gap-5 text-xs muted">
                   <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-teal-600" /> Revenue</span>
-                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-rose-300" /> Allowable expenses</span>
+                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-rose-300" /> Marked potentially allowable</span>
               </div>
             </div>
 
             <div className="card flex flex-col gap-5">
               <div>
-                <h2 className="font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Top allowable expense categories</h2>
+                <h2 className="font-bold text-stone-900">Top allowable expense categories</h2>
                 {topCategories.length ? (
                   <div className="mt-4 space-y-4">
                     {topCategories.map(([cat, amt], idx) => {

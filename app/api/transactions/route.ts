@@ -1,3 +1,4 @@
+import { moneyPence, validDate } from "../../../lib/bookkeeping";
 import { NextResponse } from "next/server";
 import { getUserFromAuthHeader } from "../../../lib/auth";
 import { ensureProfileForUser } from "../../../lib/profiles";
@@ -16,14 +17,19 @@ function cleanTags(value: unknown) {
 }
 
 function normalizeRow(input: Record<string, unknown>, userId: string) {
-  const amount = Math.abs(Number(input.amount));
-  const amountPence = Math.round(amount * 100);
+  const amountPence = moneyPence(input.amount);
+  if (amountPence <= 0 || !validDate(input.transaction_date) || !["income", "expense"].includes(String(input.type)) || !/^[A-Z]{3}$/.test(String(input.currency || "GBP"))) throw new Error("Invalid transaction details");
+  if ((input.source === "voice" || input.source === "receipt" || input.suggested_by_ai) && input.user_confirmed !== true) throw new Error("Approve AI suggestions before saving");
+  const amount = amountPence / 100;
   const type = input.type === "income" ? "income" : "expense";
   const paymentSource = PAYMENT_SOURCES.has(String(input.payment_source)) ? String(input.payment_source) : "business_account";
   const personalPayment = paymentSource === "personal_account" || paymentSource === "personal_credit_card";
   const source = SOURCES.has(String(input.source)) ? String(input.source) : "manual";
   const row = {
     user_id: userId,
+    income_source_id: input.income_source_id ? String(input.income_source_id) : null,
+    last_actor_id: userId,
+    creation_key: typeof input.creation_key === "string" && /^[0-9a-f-]{36}$/i.test(input.creation_key) ? input.creation_key : null,
     transaction_date: String(input.transaction_date ?? "").slice(0, 10),
     amount,
     amount_pence: amountPence,
@@ -59,7 +65,8 @@ export async function POST(req: Request) {
     const inputs: unknown[] = Array.isArray(body?.transactions) ? body.transactions : [body?.transaction ?? body];
     if (!inputs.length || inputs.length > 100) return NextResponse.json({ error: "Submit between 1 and 100 transactions" }, { status: 400 });
 
-    const rows = inputs.map((item: unknown) => normalizeRow((item && typeof item === "object" ? item : {}) as Record<string, unknown>, user.id));
+    let rows: ReturnType<typeof normalizeRow>[];
+    try { rows = inputs.map((item: unknown) => normalizeRow((item && typeof item === "object" ? item : {}) as Record<string, unknown>, user.id)); } catch (e) { return NextResponse.json({error: e instanceof Error ? e.message : "Invalid transaction"}, {status: 400}); }
     const invalid = rows.find((row) => !row.reconciliation_key || !row.description || row.amount_pence <= 0);
     if (invalid) return NextResponse.json({ error: "Each transaction needs a valid date, positive amount, merchant or description, and currency" }, { status: 400 });
 
@@ -77,6 +84,7 @@ export async function POST(req: Request) {
 
     const keys = rows.map((row) => row.reconciliation_key as string);
     const { data: existing } = await supabaseAdmin.from("transactions").select("reconciliation_key").eq("user_id", user.id).in("reconciliation_key", keys);
+    if (existing === null) return NextResponse.json({error: "Could not verify duplicate records"}, {status: 503});
     const seen = new Set((existing || []).map((row) => row.reconciliation_key));
     const deduped = rows.filter((row) => {
       if (seen.has(row.reconciliation_key)) return false;
@@ -85,6 +93,7 @@ export async function POST(req: Request) {
     });
     if (!deduped.length) return NextResponse.json({ data: [], imported: 0, skippedDuplicates: rows.length }, { status: 200 });
     const { data, error } = await supabaseAdmin.from("transactions").insert(deduped).select("id,source");
+    if (error?.code === "23505") return NextResponse.json({error: "This transaction has already been saved. Refresh your ledger before retrying."}, {status: 409});
     if (error) throw error;
     return NextResponse.json({ data: data || [], imported: data?.length || 0, skippedDuplicates: rows.length - deduped.length }, { status: 201 });
   } catch (error) {

@@ -31,8 +31,8 @@ export default function ReceiptUploader({ transactionId, onSaved }: { transactio
           console.error(upErr);
           continue;
         }
-        const { data: urlData } = supabase.storage.from("uploads").getPublicUrl(upData.key);
-        const url = urlData?.publicUrl ?? "";
+        const { data: urlData } = await supabase.storage.from("uploads").createSignedUrl(upData.key, 300);
+        const url = urlData?.signedUrl ?? "";
         items.push({ id: r.id, upload_id: upData.id, key: upData.key, name: upData.name, url });
       }
       setReceipts(items);
@@ -51,6 +51,7 @@ export default function ReceiptUploader({ transactionId, onSaved }: { transactio
   const handleUpload = async (file?: File | null) => {
     const f = file;
     if (!f) return;
+    if (f.size > 25 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(f.type)) { toast("Use a PDF, PNG, JPG or WebP up to 25 MB", "error"); return; }
     setLoading(true);
     try {
       const user = (await supabase.auth.getUser()).data.user;

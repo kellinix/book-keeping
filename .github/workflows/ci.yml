@@ -19,19 +19,9 @@ jobs:
         run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Type check
+        run: npx tsc --noEmit
       - name: Build
         run: npm run build
-
-  apply-schema:
-    needs: build
-    runs-on: ubuntu-latest
-    if: ${{ secrets.DATABASE_URL != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install psql
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Apply DB schema
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          psql "$DATABASE_URL" -f db/schema.sql

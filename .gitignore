@@ -30,3 +30,8 @@ next-env.d.ts
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local security audit cache and generated visual QA
+.npm-audit-cache/
+test-results/*.png
+test-results/*/

@@ -1,3 +1,4 @@
+import { ledgerTotals, moneyPence } from "./bookkeeping";
 // ── MTD ITSA types ────────────────────────────────────────────────────────────
 
 export type IncomeSourceType = "self_employment" | "uk_property";
@@ -146,9 +147,9 @@ export function isPersonalPaymentSource(source: PaymentSource | string | null | 
 export function computeOutstandingAmount(tx: Pick<TransactionRecord, "amount" | "reimbursed_amount" | "reimbursement_status">): number {
   if (tx.reimbursement_status === "reimbursed") return 0;
   if (tx.reimbursement_status === "partially_reimbursed") {
-    return Math.max(0, parseMoney(tx.amount) - parseMoney(tx.reimbursed_amount));
+    return Math.max(0, moneyPence(tx.amount ?? "0") - moneyPence(tx.reimbursed_amount ?? "0")) / 100;
   }
-  if (tx.reimbursement_status === "owed_to_director") return parseMoney(tx.amount);
+  if (tx.reimbursement_status === "owed_to_director") return moneyPence(tx.amount ?? "0") / 100;
   return 0;
 }
 
@@ -183,45 +184,18 @@ export function summarizeTransactions(
   transactions: Array<Pick<TransactionRecord, "amount" | "amount_pence" | "type" | "category" | "tax_deductible" | "user_confirmed"> & { is_business?: boolean; excluded_from_reports?: boolean }>,
   options: { confirmedOnly?: boolean } = {}
 ) {
-  const { confirmedOnly = true } = options;
-  // Legacy rows without the flag pre-date personal tracking and remain business entries.
-  const businessTransactions = transactions.filter((tx) => tx.is_business !== false && tx.excluded_from_reports !== true);
-  // When confirmedOnly, exclude AI-suggested transactions not yet reviewed by the user.
-  const eligible = confirmedOnly ? businessTransactions.filter((tx) => tx.user_confirmed !== false) : businessTransactions;
-  const profitAndLossTransactions = eligible.filter((tx) => !isBalanceSheetCategory(tx.category));
-  const totalIncome = profitAndLossTransactions.reduce((sum, tx) => {
-    if (tx.type !== "income" || isRefundCategory(tx.category)) return sum;
-    return sum + parseMoneyFromRecord(tx);
-  }, 0);
-  const grossExpenses = profitAndLossTransactions.reduce((sum, tx) => sum + (tx.type === "expense" ? parseMoneyFromRecord(tx) : 0), 0);
-  const expenseRefunds = profitAndLossTransactions.reduce((sum, tx) => {
-    if (tx.type !== "income" || !isRefundCategory(tx.category)) return sum;
-    return sum + parseMoneyFromRecord(tx);
-  }, 0);
-  const totalExpenses = Math.max(0, grossExpenses - expenseRefunds);
-  const deductibleExpenses = eligible.reduce(
-    (sum, tx) => sum + (tx.type === "expense" && tx.tax_deductible && !isBalanceSheetCategory(tx.category) ? parseMoneyFromRecord(tx) : 0),
-    0
-  );
-  const uncategorisedCount = eligible.filter((tx) => !tx.category || tx.category === "Other").length;
-
-  return {
-    deductibleExpenses,
-    estimatedProfit: totalIncome - totalExpenses,
-    netAllowablePosition: totalIncome - deductibleExpenses,
-    totalExpenses,
-    totalIncome,
-    uncategorisedCount
-  };
+  return ledgerTotals(transactions, "GBP", options.confirmedOnly !== false);
 }
 
-export function summarizeDirectorExpenses(transactions: Array<Pick<TransactionRecord, "amount" | "type" | "payment_source" | "director_reimbursable" | "reimbursement_status" | "reimbursed_amount"> & { is_business?: boolean; excluded_from_reports?: boolean }>) {
+export function summarizeDirectorExpenses(transactions: Array<Pick<TransactionRecord, "amount" | "type" | "payment_source" | "director_reimbursable" | "reimbursement_status" | "reimbursed_amount"> & { is_business?: boolean; excluded_from_reports?: boolean; currency?: string | null; user_confirmed?: boolean }>) {
   const personalExpenses = transactions.filter(
-    (tx) => tx.is_business !== false && tx.excluded_from_reports !== true && tx.type === "expense" && isPersonalPaymentSource(tx.payment_source)
+    (tx) => tx.is_business !== false && tx.user_confirmed !== false && (!tx.currency || tx.currency === "GBP") && tx.excluded_from_reports !== true && tx.type === "expense" && isPersonalPaymentSource(tx.payment_source)
   );
-  const totalPaidPersonally = personalExpenses.reduce((sum, tx) => sum + parseMoney(tx.amount), 0);
-  const outstanding = personalExpenses.reduce((sum, tx) => sum + computeOutstandingAmount(tx), 0);
-  const totalReimbursed = Math.max(0, totalPaidPersonally - outstanding);
+  const paidPence = personalExpenses.reduce((sum, tx) => sum + BigInt(moneyPence(tx.amount ?? "0")), 0n);
+  const totalPaidPersonally = Number(paidPence) / 100;
+  const outstandingPence = personalExpenses.reduce((sum, tx) => sum + BigInt(moneyPence(computeOutstandingAmount(tx))), 0n);
+  const outstanding = Number(outstandingPence) / 100;
+  const totalReimbursed = Number(paidPence > outstandingPence ? paidPence - outstandingPence : 0n) / 100;
   const unreimbursedCount = personalExpenses.filter(
     (tx) => tx.reimbursement_status === "owed_to_director" || tx.reimbursement_status === "partially_reimbursed"
   ).length;

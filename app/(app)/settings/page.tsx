@@ -5,6 +5,7 @@ import { supabase } from "../../../lib/supabaseClient";
 import { useToast } from "../../../components/Toast";
 import { VOICELEDGER_CATEGORIES } from "../../../lib/voiceledger";
 import type { IncomeSource } from "../../../lib/voiceledger";
+import UsagePanel from "../../../components/UsagePanel";
 import BankConnections from "../../../components/BankConnections";
 import { getOrCreateBusiness } from "../../../lib/business";
 
@@ -17,7 +18,6 @@ export default function SettingsPage() {
   const [name, setName] = useState("");
   const [businessType, setBusinessType] = useState("sole_trader");
   const [baseCurrency, setBaseCurrency] = useState("GBP");
-  const [taxRate, setTaxRate] = useState<number>(25);
   const [taxYearStart, setTaxYearStart] = useState("");
   const [taxYearEnd, setTaxYearEnd] = useState("");
   const [exportFormat, setExportFormat] = useState("csv");
@@ -39,7 +39,6 @@ export default function SettingsPage() {
       setName(data.name ?? "");
       setBusinessType(data.business_type ?? "sole_trader");
       setBaseCurrency(data.base_currency ?? "GBP");
-      setTaxRate(Number(data.corporation_tax_rate ?? 25));
       setTaxYearStart(data.tax_year_start ?? "");
       setTaxYearEnd(data.tax_year_end ?? "");
       setExportFormat(data.export_preferences?.format ?? "csv");
@@ -81,9 +80,11 @@ export default function SettingsPage() {
       const user = (await supabase.auth.getUser()).data.user;
       if (!user) throw new Error("Not authenticated");
 
+      if (!["sole_trader", "freelancer", "landlord"].includes(businessType)) throw new Error("Choose a supported work type before saving.");
+
       const payload = {
         base_currency: baseCurrency.toUpperCase(), business_type: businessType,
-        corporation_tax_rate: taxRate, export_preferences: { format: exportFormat },
+        export_preferences: { format: exportFormat },
         name, owner_id: user.id, tax_year_end: taxYearEnd || null, tax_year_start: taxYearStart || null
       };
 
@@ -112,11 +113,13 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <div>
-        <h1 className="text-4xl font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Settings</h1>
+        <h1 className="text-2xl font-semibold text-slate-800">Settings</h1>
         <p className="muted text-sm">Configure business defaults used across estimates, imports, and exports.</p>
       </div>
+
+      <UsagePanel />
 
       {loading ? <div className="card muted">Loading...</div> : (
         <div className="grid gap-6 lg:grid-cols-2">
@@ -130,10 +133,10 @@ export default function SettingsPage() {
             <label className="block text-sm font-medium text-stone-700">
               Business type
               <select value={businessType} onChange={(e) => setBusinessType(e.target.value)} className={INPUT}>
-                <option value="limited_company">UK limited company</option>
                 <option value="sole_trader">Sole trader</option>
                 <option value="freelancer">Freelancer</option>
-                <option value="startup">Startup</option>
+                <option value="landlord">Landlord</option>
+                {! ["sole_trader", "freelancer", "landlord"].includes(businessType) && <option value={businessType} disabled>Choose a supported work type</option>}
               </select>
             </label>
             <label className="block text-sm font-medium text-stone-700">
@@ -143,18 +146,7 @@ export default function SettingsPage() {
           </section>
 
           <section className="card space-y-4">
-            <h2 className="font-semibold text-stone-900">Tax estimate</h2>
-            {businessType === "limited_company" ? (
-              <label className="block text-sm font-medium text-stone-700">
-                Corporation tax estimate rate (%)
-                <input value={taxRate} onChange={(e) => setTaxRate(Number(e.target.value))} type="number" min="0" step="0.1" className={INPUT} />
-              </label>
-            ) : (
-              <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700">
-                <p className="font-medium">Income tax estimate (band-aware)</p>
-                <p className="mt-1 text-xs text-stone-500">Personal allowance: £12,570 · Basic rate 20% to £50,270 · Higher rate 40% to £125,140 · Additional rate 45% above. Estimate excludes Class 2/4 NI.</p>
-              </div>
-            )}
+            <h2 className="font-semibold text-stone-900">Reporting period</h2>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-sm font-medium text-stone-700">
                 Tax year start
@@ -166,12 +158,12 @@ export default function SettingsPage() {
               </label>
             </div>
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-              Planning estimate only. Not tax, accounting, or legal advice. Always confirm with a qualified accountant or HMRC guidance.
+              Use Tax & MTD to review your records and Income Tax MTD readiness.
             </p>
           </section>
 
           {/* Income sources — sole traders / landlords only */}
-          {(businessType === "sole_trader" || businessType === "freelancer") && (
+          {(["sole_trader", "freelancer", "landlord"].includes(businessType)) && (
             <section className="card space-y-4 lg:col-span-2">
               <div className="flex items-center justify-between">
                 <div>

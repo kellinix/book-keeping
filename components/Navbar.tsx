@@ -5,11 +5,44 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { supabase } from "../lib/supabaseClient";
 
+function IconGrid() {
+  return (
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+    </svg>
+  );
+}
+
+function IconList() {
+  return (
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+    </svg>
+  );
+}
+
+function IconChart() {
+  return (
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+    </svg>
+  );
+}
+
+function IconSparkles() {
+  return (
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
+    </svg>
+  );
+}
+
 const NAV_LINKS = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/transactions", label: "Transactions" },
-  { href: "/reports", label: "Reports" },
-  { href: "/assistant", label: "Ask AI" },
+  { href: "/dashboard", label: "Dashboard", icon: IconGrid },
+  { href: "/transactions", label: "Transactions", icon: IconList },
+  { href: "/tax", label: "Tax & MTD", icon: IconChart },
+  { href: "/reports", label: "Reports", icon: IconChart },
+  { href: "/assistant", label: "Ask VoiceLedger", icon: IconSparkles },
 ];
 
 export default function Navbar() {
@@ -51,13 +84,21 @@ export default function Navbar() {
 
         {/* Desktop nav links */}
         {user && (
-          <div className="hidden items-center gap-5 md:flex">
-            {NAV_LINKS.map(({ href, label }) => (
-              <Link key={href} href={href}
-                className={`text-sm transition-colors hover:text-stone-900 ${pathname === href ? "font-semibold text-stone-900" : "text-stone-500"}`}>
-                {label}
-              </Link>
-            ))}
+          <div className="hidden items-center gap-1 rounded-full border bg-white/70 p-1 shadow-sm backdrop-blur-sm md:flex" style={{ borderColor: "#e5ddd0" }}>
+            {NAV_LINKS.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link key={href} href={href}
+                  className={`group relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-200 ${
+                    active
+                      ? "bg-gradient-to-br from-teal-600 to-teal-500 text-white shadow-md shadow-teal-600/25"
+                      : "text-stone-500 hover:bg-stone-100 hover:text-stone-900"
+                  }`}>
+                  <Icon />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
           </div>
         )}
 
@@ -117,9 +158,10 @@ export default function Navbar() {
       {open && user && (
         <div className="border-t md:hidden" style={{ borderColor: "#e5ddd0", background: "#f5f0e8" }}>
           <div className="px-4 py-3 space-y-1">
-            {NAV_LINKS.map(({ href, label }) => (
+            {NAV_LINKS.map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href}
-                className={`flex items-center rounded-xl px-4 py-3 text-sm transition-colors ${pathname === href ? "bg-white font-semibold text-stone-900 shadow-sm" : "text-stone-600 hover:bg-white/60"}`}>
+                className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm transition-colors ${pathname === href ? "bg-gradient-to-br from-teal-600 to-teal-500 font-semibold text-white shadow-sm" : "text-stone-600 hover:bg-white/60"}`}>
+                <Icon />
                 {label}
               </Link>
             ))}

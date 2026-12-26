@@ -45,6 +45,23 @@ body {
 
 .muted { color: var(--muted); }
 
+.workspace {
+  --bg: #f7f8fa;
+  --border: #edf0f2;
+  --muted: #84908d;
+  background: var(--bg);
+  color: #243b33;
+  font-family: Arial, Helvetica, sans-serif;
+}
+.workspace .card {
+  border-color: #edf0f2;
+  border-radius: 14px;
+  box-shadow: none;
+  padding: 1.5rem;
+}
+.workspace .btn-accent { background: #20b46a; }
+.workspace-sidebar { border-color: #edf0f2; }
+
 input, select, textarea {
   color-scheme: light;
 }

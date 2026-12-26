@@ -13,21 +13,7 @@ export type QuarterResult = {
   requiresBsasGap: false;
 };
 
-// 1–5 April in the first MTD year (2026/27) is not covered by quarterly updates.
-// These five days must be reported via a Balancing Statement Adjustment (BSAS).
-// Only applies to the calendar-quarter election in 2026/27.
-export type BsasGapResult = {
-  taxYear: "2026-27";
-  isBsasGap: true;
-  requiresBsasGap: true;
-  start: Date; // 1 Apr 2026
-  end: Date;   // 5 Apr 2026
-};
-
-export type DeriveQuarterResult = QuarterResult | BsasGapResult;
-
-// First tax year in which MTD ITSA quarterly updates are mandatory (income > £50k).
-const FIRST_MTD_TAX_YEAR = "2026-27";
+export type DeriveQuarterResult = QuarterResult;
 
 function d(year: number, month: number, day: number): Date {
   return new Date(year, month - 1, day);
@@ -67,17 +53,10 @@ function calendarQuarter(year: number, month: number, day: number): DeriveQuarte
   const tys = month >= 4 ? year : year - 1;
   const taxYear = taxYearStr(tys);
 
-  // 2026/27 BSAS gap: 1–5 Apr 2026 falls between the end of 2025/26 and the start
-  // of the first MTD quarterly window. Transactions here need BSAS treatment — do NOT
-  // silently roll them into Q1 totals.
-  if (taxYear === FIRST_MTD_TAX_YEAR && month === 4 && day <= 5) {
-    return { taxYear: FIRST_MTD_TAX_YEAR, isBsasGap: true, requiresBsasGap: true, start: d(2026, 4, 1), end: d(2026, 4, 5) };
-  }
-
   // Q1: Apr – Jun   due 7 Aug
-  // First-year (2026/27) exception: Q1 starts 6 Apr not 1 Apr.
+  // Calendar quarters start on 1 April, including 2026/27.
   if (month >= 4 && month <= 6) {
-    const q1Start = taxYear === FIRST_MTD_TAX_YEAR ? 6 : 1;
+    const q1Start = 1;
     return { taxYear, quarter: 1, start: d(tys, 4, q1Start), end: d(tys, 6, 30), due: d(tys, 8, 7), requiresBsasGap: false };
   }
   // Q2: Jul – Sep   due 7 Nov
@@ -92,17 +71,11 @@ function calendarQuarter(year: number, month: number, day: number): DeriveQuarte
   return { taxYear, quarter: 4, start: d(tys + 1, 1, 1), end: d(tys + 1, 3, 31), due: d(tys + 1, 5, 7), requiresBsasGap: false };
 }
 
-/**
- * Derives the MTD quarterly period for a given date and election type.
- *
- * Calendar-quarter Q1 in 2026/27 starts 6 Apr (not 1 Apr) due to the first-year
- * exception. Dates 1–5 Apr 2026 return a BsasGapResult — callers must handle this
- * case rather than including those transactions in normal period totals.
- *
- * Quarterly updates are CUMULATIVE (year-to-date), not per-period deltas.
- * Submission will recompute from the start of the tax year each quarter.
+/** Period windows for local preparation. HMRC updates are cumulative.
+ * Calendar periods cover 1 April to 31 March (guidance verified 9 October 2026).
  */
 export function deriveQuarter(dateStr: string, election: QuarterElection): DeriveQuarterResult {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || new Date(`${dateStr}T12:00:00Z`).toISOString().slice(0,10) !== dateStr) throw new Error("Invalid date");
   // Parse as local date (YYYY-MM-DD) without timezone conversion
   const [yearStr, monthStr, dayStr] = dateStr.split("-");
   const year = parseInt(yearStr, 10);
@@ -112,8 +85,4 @@ export function deriveQuarter(dateStr: string, election: QuarterElection): Deriv
   return election === "tax_year"
     ? taxYearQuarter(year, month, day)
     : calendarQuarter(year, month, day);
-}
-
-export function isBsasGap(result: DeriveQuarterResult): result is BsasGapResult {
-  return (result as BsasGapResult).isBsasGap === true;
 }

@@ -25,7 +25,7 @@ type TxSample = {
 const SUGGESTIONS = [
   "What's my net profit this month?",
   "How much have I spent on software?",
-  "What are my tax-deductible expenses?",
+  "Are any transactions missing categories?",
   "Show me my director loan transactions",
   "What's my total income this year?",
   "Which category did I spend the most on?",
@@ -89,35 +89,37 @@ export default function AssistantPage() {
   const isLoanQuestion = question.toLowerCase().includes("loan");
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="w-full min-w-0 space-y-6">
 
       {/* Header */}
       <div>
-        <p className="text-xs font-bold uppercase tracking-widest text-teal-700">AI Assistant</p>
-        <h1 className="text-4xl font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Ask AI</h1>
-        <p className="muted text-sm">Ask questions about your transactions, expenses, or tax position in plain English.</p>
+        <p className="mb-1 text-xs text-slate-400">Workspace / Assistant</p>
+        <h1 className="text-2xl font-semibold text-slate-800">Ask VoiceLedger</h1>
+        <p className="mt-2 text-sm text-slate-500">Explore your income, expenses and transactions in plain English.</p>
       </div>
 
       {/* Input card */}
-      <div className="card space-y-3">
+      <div className="card space-y-5">
+        <label htmlFor="assistant-question" className="block text-base font-semibold text-slate-800">What would you like to know?</label>
         <textarea
+          id="assistant-question"
           ref={textareaRef}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={handleKey}
-          rows={3}
+          rows={5}
           placeholder={"e.g. \"How much have I spent on software this year?\" or \"What’s my net profit?\"" }
-          className="w-full resize-none rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-900 placeholder-stone-400 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-colors"
+          className="min-h-[160px] w-full resize-y rounded-xl border border-slate-200 bg-slate-50/60 px-5 py-4 text-base leading-relaxed text-slate-800 placeholder-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition-colors"
         />
 
         {/* Suggestion pills */}
         {!answer && !loading && (
-          <div className="flex flex-wrap gap-2">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}
                 onClick={() => pickSuggestion(s)}
-                className="rounded-full border border-stone-200 bg-white px-3 py-1 text-xs text-stone-600 transition-colors hover:border-teal-400 hover:text-teal-700"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm leading-5 text-slate-600 transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-700"
               >
                 {s}
               </button>
@@ -151,6 +153,14 @@ export default function AssistantPage() {
           </button>
         </div>
       </div>
+
+      {!answer && !loading && !error && (
+        <div className="card flex min-h-[200px] flex-col items-center justify-center gap-3 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"><svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5M5 3h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8l-5 3V5a2 2 0 0 1 2-2Z" /></svg></div>
+          <p className="text-base font-semibold text-slate-700">Your answer will appear here</p>
+          <p className="max-w-lg text-sm leading-6 text-slate-400">Ask a question above or choose a suggestion to explore your records and supporting transactions.</p>
+        </div>
+      )}
 
       {/* Thinking animation */}
       {loading && (
@@ -186,11 +196,11 @@ export default function AssistantPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
               </svg>
             </div>
-            <span className="text-xs font-bold uppercase tracking-wider text-teal-700">VoiceLedger AI</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-teal-700">Ask VoiceLedger</span>
           </div>
 
           {/* Answer text */}
-          <div className="whitespace-pre-wrap text-sm leading-relaxed text-stone-800">{answer}</div>
+          <div className="whitespace-pre-wrap text-base leading-7 text-stone-800">{answer}</div>
 
           {/* Facts grid */}
           {facts && (

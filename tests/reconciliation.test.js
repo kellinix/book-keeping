@@ -1,14 +1,5 @@
 const assert = require("assert");
-const fs = require("fs");
-const path = require("path");
-const ts = require("typescript");
-
-const filename = path.join(__dirname, "..", "lib", "reconciliation.ts");
-const source = fs.readFileSync(filename, "utf8");
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const moduleShim = { exports: {} };
-new Function("exports", "require", "module", "__filename", "__dirname", compiled)(moduleShim.exports, require, moduleShim, filename, path.dirname(filename));
-const { normalizeMerchant, reconciliationKey } = moduleShim.exports;
+const {normalizeMerchant,reconciliationKey}=require("./load-ts")("lib/reconciliation.ts");
 
 assert.strictEqual(normalizeMerchant("  ACME Ltd.  "), "acme");
 assert.strictEqual(normalizeMerchant("Caf\u00e9 \u2014 Central"), "cafe central");

@@ -12,6 +12,7 @@ export async function POST(req: Request) {
     const user_id = await getUserIdFromAuthHeader(authHeader);
     if (!user_id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    if (typeof key !== 'string' || key.split('/')[1] !== user_id) return NextResponse.json({error: 'Forbidden'}, {status: 403});
     // Verify the upload belongs to the authenticated user
     const { data: uploadRow, error: uploadErr } = await supabaseAdmin.from('uploads').select('id,user_id').eq('key', key).single();
     if (uploadErr || !uploadRow) return NextResponse.json({ error: 'Upload not found' }, { status: 404 });

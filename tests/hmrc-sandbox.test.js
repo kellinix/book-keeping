@@ -1,0 +1,10 @@
+const assert=require("assert"),load=require("./load-ts");
+const db={from:()=>{throw new Error("No external calls expected");}};
+const sandbox=load("lib/tax-submission/sandbox.ts",{"../supabaseAdmin":{supabaseAdmin:db}});
+process.env.HMRC_SANDBOX_TOKEN_KEY="test-only-32-character-key-never-use-in-production";
+const sealed=sandbox.sealSandboxToken("test-access-token");assert.notEqual(sealed,"test-access-token");assert.equal(sandbox.openSandboxToken(sealed),"test-access-token");
+const parts=sealed.split(".");parts[2]=Buffer.from("tampered").toString("base64url");assert.throws(()=>sandbox.openSandboxToken(parts.join(".")));
+process.env.HMRC_SANDBOX_USER_IDS="user-a";process.env.HMRC_ENVIRONMENT="production";assert.throws(()=>sandbox.assertSandbox("user-a"));
+process.env.HMRC_ENVIRONMENT="sandbox";assert.throws(()=>sandbox.assertSandbox("user-b"));sandbox.assertSandbox("user-a");
+assert.equal(sandbox.sandboxStateHash("state"),sandbox.sandboxStateHash("state"));assert.notEqual(sandbox.sandboxStateHash("state"),sandbox.sandboxStateHash("other"));
+console.log("HMRC sandbox environment, allowlist and authenticated encryption tests passed (no network)");

@@ -1,7 +1,7 @@
+import { reserveUsage, recordProviderUsage } from "../../../../lib/usage";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { getUserIdFromAuthHeader } from "../../../../lib/auth";
-import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
 import { normalizeCategory, VOICELEDGER_CATEGORIES } from "../../../../lib/voiceledger";
 
 const openaiKey = process.env.OPENAI_API_KEY || "";
@@ -21,6 +21,8 @@ export async function POST(req: Request) {
   if (!description && !merchant) return NextResponse.json({ error: "Missing data" }, { status: 400 });
   if (!openaiKey) return NextResponse.json({ error: "OPENAI_API_KEY is not configured" }, { status: 500 });
 
+  const usageError = await reserveUsage(userId, "categorize");
+  if (usageError) return usageError;
   const prompt = `You suggest bookkeeping categories for VoiceLedger.
 Use only these categories: ${VOICELEDGER_CATEGORIES.join(", ")}.
 Return valid JSON only with {"category":string,"tax_deductible":boolean,"confidence":number,"explanation":string}.
@@ -38,6 +40,7 @@ Amount: ${amount}`;
       max_tokens: 200,
       temperature: 0
     });
+    await recordProviderUsage(userId, "categorize", completion.usage);
     const text = completion.choices?.[0]?.message?.content ?? "";
     // Try to parse JSON from the response
     const jsonStart = text.indexOf("{");
@@ -58,15 +61,10 @@ Amount: ${amount}`;
 
     // Ensure safe fields
     parsed.category = normalizeCategory(parsed.category);
-    parsed.tax_deductible = !!parsed.tax_deductible;
+    parsed.tax_deductible = false;
     parsed.confidence = Math.max(0, Math.min(1, Number(parsed.confidence) || 0.5));
 
-    await supabaseAdmin.from("ai_logs").insert({
-      user_id: userId,
-      kind: "categorise_transaction",
-      input: { description: String(description ?? "").slice(0, 500), merchant: String(merchant ?? "").slice(0, 200), amount },
-      output: parsed
-    });
+
 
     return NextResponse.json({ suggestion: parsed });
   } catch (err: any) {

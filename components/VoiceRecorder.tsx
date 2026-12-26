@@ -14,6 +14,7 @@ type VoiceSuggestion = {
   description?: string;
   explanation?: string;
   merchant?: string | null;
+  creation_key?: string;
   tax_deductible?: boolean;
   type?: "income" | "expense";
   payment_source?: PaymentSource;
@@ -153,6 +154,7 @@ export default function VoiceRecorder({ onSaved }: { onSaved?: () => void }) {
     const validSuggestions = suggestions.filter((item) => Number(item.amount) > 0);
     if (!validSuggestions.length) { toast("No valid extracted transactions to save.", "error"); return; }
 
+    if (validSuggestions.some(item => !item.date || !item.type)) { toast("Choose a date and income or expense for every draft before approving.", "error"); return; }
     setLoading(true);
     try {
       const token = (await supabase.auth.getSession()).data.session?.access_token;
@@ -161,6 +163,7 @@ export default function VoiceRecorder({ onSaved }: { onSaved?: () => void }) {
       const rows = validSuggestions.map((item) => {
         const reimbursable = Boolean(item.director_reimbursable) && (item.type === "expense");
         return {
+          creation_key: item.creation_key || (item.creation_key = crypto.randomUUID()),
           amount: Number(item.amount),
           amount_pence: Math.round(Number(item.amount) * 100),
           category: item.category || "Other",
@@ -170,15 +173,15 @@ export default function VoiceRecorder({ onSaved }: { onSaved?: () => void }) {
           director_reimbursable: reimbursable,
           merchant: item.merchant ?? null,
           is_business: item.is_business !== false,
-          notes: transcription,
+          notes: null,
           paid_by: item.paid_by ?? "company",
           payment_source: item.payment_source ?? "business_account",
           reimbursement_status: reimbursable ? "owed_to_director" : "not_applicable",
           source: "voice",
           suggested_by_ai: true,
           tax_deductible: Boolean(item.tax_deductible),
-          transaction_date: item.date || new Date().toISOString().slice(0, 10),
-          type: item.type || "expense",
+          transaction_date: item.date || "",
+          type: item.type || "",
           user_confirmed: true
         };
       });
@@ -306,7 +309,7 @@ export default function VoiceRecorder({ onSaved }: { onSaved?: () => void }) {
       {transcription && !loading && (
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-400">Transcription</p>
-          <p className="text-sm text-stone-700">{transcription}</p>
+          <p className="text-sm text-stone-700">{transcription}</p><button onClick={() => setTranscription(null)} className="mt-2 text-xs underline">Clear transcript from this view</button>
         </div>
       )}
 
@@ -340,6 +343,7 @@ export default function VoiceRecorder({ onSaved }: { onSaved?: () => void }) {
                 <label className="block text-xs font-medium text-stone-600">
                   Type
                   <select value={item.type ?? "expense"} onChange={(e) => updateSuggestion(index, { type: e.target.value as "income" | "expense" })} className={INPUT}>
+                    <option value="">Choose income or expense</option>
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                   </select>

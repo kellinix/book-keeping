@@ -1,5 +1,6 @@
 "use client";
 
+import VoiceRecorder from "../../../components/VoiceRecorder";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
@@ -55,7 +56,7 @@ export default function DashboardPage() {
             if (businessError) throw businessError;
             if (mounted) {
               setTransactions(txs);
-              setCurrency(biz?.base_currency ?? "GBP");
+              setCurrency("GBP");
               setLoadError("");
             }
           } catch (error) {
@@ -94,7 +95,7 @@ export default function DashboardPage() {
       const label = new Date(year, m, 1).toLocaleString(undefined, { month: "short" });
       const monthTxs = transactions.filter(tx => (tx.transaction_date || "").slice(0, 7) === key);
       const monthSummary = summarizeTransactions(monthTxs);
-      return { key, label, income: monthSummary.totalIncome, expense: monthSummary.deductibleExpenses };
+      return { key, label, income: monthSummary.totalIncome, expense: monthSummary.totalExpenses };
     });
   }, [transactions]);
 
@@ -110,7 +111,7 @@ export default function DashboardPage() {
     const previous = monthSummary(1);
     return {
       incomePct: calcPct(current.totalIncome, previous.totalIncome),
-      expensePct: calcPct(current.deductibleExpenses, previous.deductibleExpenses),
+      expensePct: calcPct(current.totalExpenses, previous.totalExpenses),
     };
   }, [transactions]);
 
@@ -136,12 +137,12 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-widest text-teal-700">VoiceLedger</p>
-          <h1 className="text-4xl font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Dashboard</h1>
-          <p className="muted text-sm">Estimated figures for planning purposes. Confirm with your accountant before acting.</p>
+          <p className="mb-1 text-xs text-slate-400">Workspace / Overview</p>
+          <h1 className="text-2xl font-semibold text-slate-800" >Dashboard</h1>
+          <p className="muted text-sm">Keep your books organised. GBP records shown; other currencies need separate review.</p>
         </div>
         <Link href="/transactions" className="btn btn-accent gap-2 px-5 py-2.5 font-semibold shadow-sm">
-          + Add transaction
+          Record a Transaction
         </Link>
       </div>
 
@@ -155,13 +156,65 @@ export default function DashboardPage() {
         </div>
       ) : (
         <>
+          <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.65fr)]">
           {/* Metric cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <MetricCard label="Business revenue" value={formatCurrency(summary.totalIncome, currency)} change={incomePct} positiveIsGood />
-            <MetricCard label="Allowable expenses" value={formatCurrency(summary.deductibleExpenses, currency)} change={expensePct} positiveIsGood={false} />
-            <MetricCard label="Net profit / loss" value={formatCurrency(summary.netAllowablePosition, currency)} helper="Revenue minus allowable expenses" highlight={summary.netAllowablePosition >= 0 ? "good" : "bad"} />
+          <div className="grid grid-cols-2 gap-4">
+            <MetricCard label="Needs Review" value={String(transactions.filter(t => t.user_confirmed === false).length)} />
+            <MetricCard label="Money In" value={formatCurrency(summary.totalIncome, currency)} change={incomePct} positiveIsGood />
+            <MetricCard label="Money Out" value={formatCurrency(summary.totalExpenses, currency)} change={expensePct} positiveIsGood={false} />
+            <MetricCard label="Estimated Profit" value={formatCurrency(summary.estimatedProfit, currency)} helper="Recorded business income minus expenses; not a tax calculation" highlight={summary.estimatedProfit >= 0 ? "good" : "bad"} />
           </div>
 
+          {/* Chart */}
+          <div className="card">
+            <div className="mb-5 flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-stone-900" >Income & expenses</h2>
+                <p className="text-sm muted">{now.getFullYear()} · Business transactions only</p>
+              </div>
+              <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs text-stone-500" style={{ background: "#f9f7f3" }}>This year</span>
+            </div>
+
+            {chartData.length > 0 ? (
+              <>
+                <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Monthly income and expenses for this year" className="w-full" style={{ height: 230 }}><defs><linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#20b46a" stopOpacity="0.45" /><stop offset="100%" stopColor="#20b46a" stopOpacity="0.02" /></linearGradient></defs>
+                  {/* Grid lines + Y labels */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((p) => {
+                    const val = Math.round(niceCeil * p);
+                    const y = yOf(val);
+                    return (
+                      <g key={p}>
+                        <line x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#e8e0d0" strokeWidth={1} />
+                        <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize={10.5} fill="#a8a29e">
+                          £{val.toLocaleString()}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {/* Area under income */}
+                  {incArea && <path d={incArea} fill="url(#incomeGradient)" />}
+                  {/* Lines */}
+                  {incPts.length > 1 && <path d={incLine} fill="none" stroke="#20b46a" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />}
+                  {expPts.length > 1 && <path d={expLine} fill="none" stroke="#a5b4ad" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />}
+                  {/* Dots */}
+                  {incPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={3.5} fill="#20b46a" stroke="white" strokeWidth={1.5} />)}
+                  {expPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={3.5} fill="#a5b4ad" stroke="white" strokeWidth={1.5} />)}
+                  {/* X labels */}
+                  {chartData.map((d, i) => (
+                    <text key={d.label} x={xOf(i)} y={H - 6} textAnchor="middle" fontSize={10.5} fill="#a8a29e">{d.label}</text>
+                  ))}
+                </svg>
+                <div className="mt-3 flex gap-5 text-xs muted">
+                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-emerald-500" /> Money In</span>
+                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-[#a5b4ad]" /> Money Out</span>
+                </div>
+              </>
+            ) : (
+              <p className="py-8 text-center muted text-sm">No transactions recorded this year yet.</p>
+            )}
+          </div>
+
+          </div>
           {/* Action cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="card flex items-center gap-4">
@@ -193,11 +246,11 @@ export default function DashboardPage() {
                 </svg>
               </div>
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold text-stone-900">Tax deductible expenses</h2>
-                <p className="mt-0.5 text-sm muted">Expenses marked as tax deductible. Review with your accountant.</p>
+                <h2 className="font-semibold text-stone-900">Recorded business expenses</h2>
+                <p className="mt-0.5 text-sm muted">Approved business expenses. Tax treatment needs separate review.</p>
               </div>
               <div className="shrink-0 text-right">
-                <div className="text-xl font-bold text-teal-700">{formatCurrency(summary.deductibleExpenses, currency)}</div>
+                <div className="text-xl font-bold text-teal-700">{formatCurrency(summary.totalExpenses, currency)}</div>
                 <Link href="/reports" className="text-xs font-medium text-teal-700 hover:underline">Full report →</Link>
               </div>
             </div>
@@ -221,95 +274,16 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Chart */}
-          <div className="card">
-            <div className="mb-5 flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Revenue vs Allowable Expenses</h2>
-                <p className="text-sm muted">{now.getFullYear()} · Business transactions only</p>
-              </div>
-              <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs text-stone-500" style={{ background: "#f9f7f3" }}>This year</span>
-            </div>
-
-            {chartData.length > 0 ? (
-              <>
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 220 }}>
-                  {/* Grid lines + Y labels */}
-                  {[0, 0.25, 0.5, 0.75, 1].map((p) => {
-                    const val = Math.round(niceCeil * p);
-                    const y = yOf(val);
-                    return (
-                      <g key={p}>
-                        <line x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#e8e0d0" strokeWidth={1} />
-                        <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize={10.5} fill="#a8a29e">
-                          £{val.toLocaleString()}
-                        </text>
-                      </g>
-                    );
-                  })}
-                  {/* Area under income */}
-                  {incArea && <path d={incArea} fill="rgba(13,148,136,0.07)" />}
-                  {/* Lines */}
-                  {incPts.length > 1 && <path d={incLine} fill="none" stroke="#0d9488" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />}
-                  {expPts.length > 1 && <path d={expLine} fill="none" stroke="#dc2626" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />}
-                  {/* Dots */}
-                  {incPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={3.5} fill="#0d9488" stroke="white" strokeWidth={1.5} />)}
-                  {expPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={3.5} fill="#dc2626" stroke="white" strokeWidth={1.5} />)}
-                  {/* X labels */}
-                  {chartData.map((d, i) => (
-                    <text key={d.label} x={xOf(i)} y={H - 6} textAnchor="middle" fontSize={10.5} fill="#a8a29e">{d.label}</text>
-                  ))}
-                </svg>
-                <div className="mt-3 flex gap-5 text-xs muted">
-                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-teal-600" /> Revenue</span>
-                  <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-red-600" /> Allowable expenses</span>
-                </div>
-              </>
-            ) : (
-              <p className="py-8 text-center muted text-sm">No transactions recorded this year yet.</p>
-            )}
-          </div>
-
           {/* Recent transactions */}
-          <div className="card">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Recent transactions</h2>
-              <Link href="/transactions" className="text-sm font-medium text-teal-700 hover:underline">View all →</Link>
-            </div>
-            <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-              {transactions.slice(0, 8).map((tx) => {
-                const initial = (tx.description || tx.merchant || "?").trim()[0].toUpperCase();
-                const isIncome = tx.type === "income";
-                return (
-                  <div key={tx.id} className="flex items-center gap-4 py-3.5">
-                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${isIncome ? "bg-teal-100 text-teal-700" : "bg-rose-100 text-rose-600"}`}>
-                      {initial}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-stone-900">{tx.description || tx.merchant || "Untitled"}</div>
-                      <div className="flex items-center gap-2 text-xs muted">
-                        <span>{tx.transaction_date} · {tx.category || "Uncategorised"}</span>
-                        <span className={`rounded-full px-2 py-0.5 font-medium ${tx.is_business !== false ? "bg-teal-50 text-teal-700" : "bg-fuchsia-50 text-fuchsia-700"}`}>
-                          {tx.is_business !== false ? "Business" : "Personal"}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className={`font-semibold ${isIncome ? "text-teal-700" : "text-stone-800"}`}>
-                        {isIncome ? "+" : ""}{formatCurrency(Number(tx.amount ?? 0), tx.currency ?? currency)}
-                      </span>
-                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${isIncome ? "bg-teal-50 text-teal-700" : "bg-rose-50 text-rose-600"}`}>
-                        {isIncome ? "Income" : "Expense"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-              {!transactions.length && (
-                <p className="py-6 text-center muted text-sm">No transactions yet. <Link href="/transactions" className="text-teal-700 underline underline-offset-2">Add your first one.</Link></p>
-              )}
-            </div>
-          </div>
+          <section className="card">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-slate-800">Recent transactions</h2><p className="mt-1 text-xs text-slate-400">Your latest income and expenses, in one place.</p></div><div className="flex gap-2"><Link href="/transactions" className="btn border border-slate-200 bg-white px-4 py-2">View all</Link><Link href="/transactions" className="btn btn-accent px-4 py-2">Add transaction +</Link></div></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-emerald-50/60 text-xs font-medium text-slate-500"><tr>{["Transaction", "Date", "Category", "Type", "Amount", "Status", ""].map((label, i) => <th key={i} className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{transactions.slice(0, 8).map(tx => <tr key={tx.id} className="text-slate-600"><td className="max-w-[260px] px-4 py-4"><div className="flex items-center gap-3"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${tx.type === "income" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{(tx.description || tx.merchant || "?")[0].toUpperCase()}</span><span className="truncate font-medium text-slate-700">{tx.description || tx.merchant || "Untitled"}</span></div></td><td className="whitespace-nowrap px-4 py-4 text-xs">{tx.transaction_date}</td><td className="px-4 py-4"><span className="rounded bg-slate-50 px-2 py-1 text-xs">{tx.category || "Uncategorised"}</span></td><td className="px-4 py-4 text-xs">{tx.type === "income" ? "Income" : "Expense"}</td><td className={`whitespace-nowrap px-4 py-4 font-semibold ${tx.type === "income" ? "text-emerald-700" : "text-slate-700"}`}>{formatCurrency(Number(tx.amount ?? 0), tx.currency ?? currency)}</td><td className="px-4 py-4"><span className={`whitespace-nowrap rounded-md border px-2 py-1 text-xs ${tx.user_confirmed === false ? "border-amber-200 bg-amber-50 text-amber-600" : "border-emerald-100 bg-emerald-50 text-emerald-700"}`}>{tx.user_confirmed === false ? "Needs review" : "Approved"}</span></td><td className="px-4 py-4"><Link href="/transactions" className="text-xs text-slate-500 hover:text-emerald-700">Details</Link></td></tr>)}</tbody></table>{!transactions.length && <p className="py-12 text-center text-sm muted">No transactions yet. <Link href="/transactions" className="text-emerald-700 underline">Add your first one.</Link></p>}</div>
+          </section>
+          <details className="card group">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3"><span><span className="block text-sm font-semibold text-slate-800">What happened with your money today?</span><span className="mt-1 block text-xs text-slate-400">Speak it, review it, approve it.</span></span><span className="btn btn-accent">Record a voice note</span></summary>
+            <div className="mt-5 space-y-4"><p className="text-xs muted">Audio is sent to our AI provider for transcription.</p><VoiceRecorder onSaved={() => window.location.reload()} /><Link href="/transactions" className="text-sm text-emerald-700">Scan receipt, add manually or import a file</Link></div>
+          </details>
+
         </>
       )}
     </div>
@@ -328,9 +302,9 @@ function MetricCard({ label, value, helper, change, positiveIsGood, highlight }:
   const isBadChange = change && ((change.dir === "down" && positiveIsGood) || (change.dir === "up" && !positiveIsGood));
   return (
     <div className="card">
-      <div className="text-sm muted">{label}</div>
+      <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"><svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d={label === "Money In" ? "M12 19V5m-5 5 5-5 5 5" : label === "Money Out" ? "M12 5v14m-5-5 5 5 5-5" : label === "Needs Review" ? "M12 8v5m0 3h.01M4 20h16L12 4 4 20Z" : "M5 19V9m7 10V5m7 14v-7"} /></svg></div>
       <div className="mt-2 flex items-end justify-between gap-2">
-        <div className={`text-2xl font-bold ${highlight === "good" ? "text-teal-700" : highlight === "bad" ? "text-rose-600" : "text-stone-900"}`}>
+        <div className={`text-2xl font-bold ${highlight === "good" ? "text-teal-700" : highlight === "bad" ? "text-rose-600" : "text-emerald-900"}`}>
           {value}
         </div>
         {change && (
@@ -339,7 +313,7 @@ function MetricCard({ label, value, helper, change, positiveIsGood, highlight }:
           </span>
         )}
       </div>
-      {helper && <div className="mt-1 text-xs muted">{helper}</div>}
+      <div className="mt-2 text-xs text-slate-500">{label}</div>{helper && <div className="mt-1 text-[11px] leading-4 muted">{helper}</div>}
     </div>
   );
 }

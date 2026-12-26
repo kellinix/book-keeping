@@ -8,7 +8,7 @@ import { supabase } from "../../../lib/supabaseClient";
 const FEATURES = [
   "Voice & upload expense logging",
   "Auto-categorisation for UK businesses",
-  "Tax deductible tracking & estimates",
+  "Review categories before saving",
   "Accountant-ready CSV exports",
 ];
 
@@ -36,7 +36,7 @@ export default function RegisterPage() {
     if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
     setLoading(true);
     setError(null);
-    const { error: err } = await supabase.auth.signUp({
+    const { data, error: err } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { full_name: name } },
@@ -44,14 +44,14 @@ export default function RegisterPage() {
     setLoading(false);
     if (err) { setError(err.message); return; }
     setSuccess(true);
-    setTimeout(() => router.push("/dashboard"), 1200);
+    if (data.session) router.push("/onboarding");
   };
 
   const handleGoogle = async () => {
     setGoogleLoading(true);
     await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: `${window.location.origin}/onboarding` },
     });
   };
 
@@ -87,10 +87,7 @@ export default function RegisterPage() {
             ))}
           </ul>
         </div>
-        <p className="max-w-xs text-sm italic" style={{ color: "#6b7280" }}>
-          "Finally, bookkeeping that doesn't feel like punishment."
-          <span className="mt-1 block not-italic" style={{ color: "#4b5563" }}>— UK freelancer, 2026</span>
-        </p>
+        <p className="text-sm text-stone-400">Speak it. Snap it. Import it. Stay ready for HMRC.</p>
       </div>
 
       {/* Right form panel */}
@@ -111,7 +108,7 @@ export default function RegisterPage() {
 
           {success ? (
             <div className="mt-6 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-800">
-              Account created! Redirecting to dashboard…
+              Account created! Check your email to confirm your account, then sign in…
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
